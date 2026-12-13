@@ -1,5 +1,7 @@
 # 屏幕节律（ScreenRhythm）
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 一款**完全离线**的 Android 屏幕使用与睡眠节律分析应用：
 
 - 记录每天每个应用的使用时长、打开次数与解锁次数
@@ -107,4 +109,8 @@ app/src/main/java/com/screenrhythm/app/
 
 ## 许可
 
-仅用于个人健康自我观察，不构成医疗建议。
+本项目采用 [MIT License](LICENSE) 开源，可自由使用、修改、分发与商用，保留版权声明即可。
+
+第三方依赖（AndroidX、Kotlin、Jetpack Compose、WorkManager）遵循各自的开源许可证。
+
+本项目仅用于个人健康自我观察，不构成医疗建议。
