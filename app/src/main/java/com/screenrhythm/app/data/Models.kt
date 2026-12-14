@@ -80,11 +80,43 @@ data class DayStats(
     fun app(packageName: String): AppUsage? = apps.firstOrNull { it.packageName == packageName }
 }
 
+enum class MobilePolicy(val label: String, val detail: String) {
+    ASK_DAILY("每天询问", "使用移动数据前，每天询问一次"),
+    WIFI_ONLY("仅 WiFi", "移动数据下不联网"),
+    ALWAYS("允许流量", "不询问，直接使用移动数据");
+
+    companion object {
+        fun fromName(name: String?): MobilePolicy =
+            entries.firstOrNull { it.name == name } ?: ASK_DAILY
+    }
+}
+
 data class AppSettings(
     val sleepGoalMinutes: Int = 480,
     val screenGoalMinutes: Int = 300,
-    val dailyNotification: Boolean = true
-)
+    val dailyNotification: Boolean = true,
+    // 联网
+    val networkEnabled: Boolean = true,
+    val mobilePolicy: MobilePolicy = MobilePolicy.ASK_DAILY,
+    // 大模型（OpenAI 兼容）
+    val llmBaseUrl: String = "https://api.deepseek.com/v1",
+    val llmModel: String = "deepseek-chat",
+    val llmApiKey: String = "",
+    val llmEnabled: Boolean = false,
+    // 新闻与兴趣
+    val newsFeeds: String = DEFAULT_NEWS_FEEDS,
+    val interests: Set<String> = emptySet(),
+    // 音乐
+    val musicGenres: Set<String> = setOf("ambient", "piano", "acoustic"),
+    val jamendoClientId: String = ""
+) {
+    companion object {
+        const val DEFAULT_NEWS_FEEDS = "https://sspai.com/feed\n" +
+            "https://www.ifanr.com/feed\n" +
+            "https://www.geekpark.net/rss\n" +
+            "https://www.ithome.com/rss/"
+    }
+}
 
 enum class Tone { GOOD, STEADY, WARN, ALERT }
 
@@ -152,6 +184,18 @@ data class Reference(
 )
 
 object References {
+    /** 面向普通读者的延伸阅读，来自公共卫生机构与医学媒体。 */
+    val READING: List<Pair<String, String>> = listOf(
+        "NIH · Good Sleep for Good Health" to
+            "https://newsinhealth.nih.gov/2021/04/good-sleep-good-health",
+        "Harvard Health · Blue light has a dark side" to
+            "https://www.health.harvard.edu/staying-healthy/blue-light-has-a-dark-side",
+        "CDC · How Much Sleep Do I Need?" to
+            "https://www.cdc.gov/sleep/about_sleep/how_much_sleep.html",
+        "Sleep Foundation · Screen Time and Sleep" to
+            "https://www.sleepfoundation.org/how-sleep-works/screen-time-and-sleep"
+    )
+
     val ALL: List<Reference> = listOf(
         Reference(
             "Hirshkowitz M, et al.", 2015,

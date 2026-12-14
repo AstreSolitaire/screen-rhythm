@@ -28,6 +28,11 @@ object Fmt {
     fun clock(millis: Long): String =
         clockFormatter.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(millis))
 
+    fun clockDuration(millis: Int): String {
+        val seconds = (millis / 1000).coerceAtLeast(0)
+        return "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+
     fun minutesOfDay(millis: Long): Int =
         Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
 

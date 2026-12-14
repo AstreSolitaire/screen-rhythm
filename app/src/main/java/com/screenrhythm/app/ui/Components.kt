@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,6 +52,7 @@ import com.screenrhythm.app.data.Advice
 import com.screenrhythm.app.data.AppCategory
 import com.screenrhythm.app.data.AppUsage
 import com.screenrhythm.app.data.DailyReport
+import com.screenrhythm.app.data.References
 import com.screenrhythm.app.data.ScorePart
 import com.screenrhythm.app.data.SleepInfo
 import com.screenrhythm.app.data.Tone
@@ -520,6 +522,7 @@ fun ScoreBreakdown(parts: List<ScorePart>) {
 
 @Composable
 fun AdviceCard(index: Int, advice: Advice) {
+    val uriHandler = LocalUriHandler.current
     SoftCard {
         Row(verticalAlignment = Alignment.Top) {
             Box(
@@ -550,11 +553,39 @@ fun AdviceCard(index: Int, advice: Advice) {
                 )
                 if (advice.refs.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "研究依据： " + advice.refs.joinToString(" ") { "[$it]" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "延伸阅读：",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        advice.refs.take(2).forEach { referenceIndex ->
+                            val reference = References.ALL.getOrNull(referenceIndex - 1)
+                            if (reference != null) {
+                                Text(
+                                    "[$referenceIndex] PubMed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clickable {
+                                            runCatching {
+                                                uriHandler.openUri(
+                                                    "https://pubmed.ncbi.nlm.nih.gov/?term=${reference.doi}"
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            } else {
+                                Text(
+                                    "[$referenceIndex]",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
