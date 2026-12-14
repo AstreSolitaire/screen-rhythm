@@ -114,10 +114,28 @@ data class AppSettings(
     val jamendoClientId: String = ""
 ) {
     companion object {
-        const val DEFAULT_NEWS_FEEDS = "https://sspai.com/feed\n" +
+        /** 4 源旧默认值，仅用于把老用户平滑升级到多源列表。 */
+        const val LEGACY_NEWS_FEEDS = "https://sspai.com/feed\n" +
             "https://www.ifanr.com/feed\n" +
             "https://www.geekpark.net/rss\n" +
             "https://www.ithome.com/rss/"
+
+        /** 15 个公开 RSS：中文综合/科技 + 英文科技/科学/国际。 */
+        const val DEFAULT_NEWS_FEEDS = "https://sspai.com/feed\n" +
+            "https://www.ifanr.com/feed\n" +
+            "https://www.geekpark.net/rss\n" +
+            "https://www.ithome.com/rss/\n" +
+            "https://rss.sina.com.cn/tech/rollnews.xml\n" +
+            "https://rss.sina.com.cn/news/china/focus15.xml\n" +
+            "https://www.chinanews.com.cn/rss/scroll-news.xml\n" +
+            "http://www.people.com.cn/rss/politics.xml\n" +
+            "https://a.jiemian.com/index.php?m=article&a=rss\n" +
+            "https://lobste.rs/rss\n" +
+            "https://www.theverge.com/rss/index.xml\n" +
+            "https://feeds.arstechnica.com/arstechnica/index\n" +
+            "https://www.sciencedaily.com/rss/top/science.xml\n" +
+            "https://www.technologyreview.com/feed/\n" +
+            "https://news.un.org/feed/subscribe/en/news/all/rss.xml"
     }
 }
 

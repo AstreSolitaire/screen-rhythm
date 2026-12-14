@@ -41,8 +41,14 @@ class SettingsStore(context: Context) {
             aiOutputPricePerMillion = prefs.getString("aiOutputPrice", "8.0")
                 ?.toDoubleOrNull() ?: 8.0,
             aiCurrency = prefs.getString("aiCurrency", "CNY") ?: "CNY",
-            newsFeeds = prefs.getString("newsFeeds", AppSettings.DEFAULT_NEWS_FEEDS)
-                ?: AppSettings.DEFAULT_NEWS_FEEDS,
+            newsFeeds = run {
+                val stored = prefs.getString("newsFeeds", null)
+                if (stored.isNullOrBlank() || stored.trim() == AppSettings.LEGACY_NEWS_FEEDS.trim()) {
+                    AppSettings.DEFAULT_NEWS_FEEDS
+                } else {
+                    stored
+                }
+            },
             interests = prefs.getStringSet("interests", emptySet())?.toSet() ?: emptySet(),
             musicGenres = prefs.getStringSet("musicGenres", defaultGenres)?.toSet()
                 ?: defaultGenres,

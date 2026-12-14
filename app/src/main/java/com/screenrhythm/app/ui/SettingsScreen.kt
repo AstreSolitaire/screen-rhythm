@@ -123,7 +123,7 @@ fun SettingsScreen(
             item { ReferencesCard(expanded = showRefs, onToggle = { showRefs = !showRefs }) }
             item {
                 Text(
-                    "屏幕节律 v1.3 · 数据默认留在本机\n联网是可选项，关闭后不会发起任何网络请求",
+                    "屏幕节律 v1.4 · 数据默认留在本机\n联网是可选项，关闭后不会发起任何网络请求",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp,
@@ -682,7 +682,7 @@ private fun NewsSourceCard(
             Text("立即刷新今日新闻")
         }
         Text(
-            "默认：少数派、爱范儿、极客公园、IT之家。部分源可能因网络不可达而失败，可自行替换。",
+            "默认聚合 15 个中英文 RSS（少数派、IT之家、新浪、中新网、界面、Lobsters、The Verge、Ars Technica、ScienceDaily、MIT Tech Review、UN News 等），并自动合并 Hacker News 与 GDELT 全球新闻索引。GDELT 有频率限制，失败时自动跳过。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 15.sp

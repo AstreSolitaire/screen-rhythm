@@ -233,8 +233,9 @@ private fun NewsSection(
 
         else -> {
             val digest = state.news ?: return
+            val sourceCount = digest.items.map { it.source }.distinct().size
             val label = buildString {
-                append("${digest.items.size} 条")
+                append("${digest.items.size} 条 · $sourceCount 个来源")
                 if (digest.aiUsed) append(" · AI 排序与理由") else append(" · 本地兴趣排序")
                 append(" · ${digest.topics.take(3).joinToString(" / ")}")
             }

@@ -16,8 +16,10 @@ import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.StringReader
 import java.net.URI
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 
 data class NewsItem(
@@ -60,7 +62,7 @@ class NewsRepository(
     private val cacheDir = File(context.filesDir, "cache").apply { mkdirs() }
 
     fun cached(date: String): NewsDigest? {
-        val file = File(cacheDir, "news-$date.json")
+        val file = File(cacheDir, "news-v3-$date.json")
         if (!file.exists()) return null
         return runCatching { fromJson(JSONObject(file.readText())) }.getOrNull()
     }
@@ -76,9 +78,19 @@ class NewsRepository(
         val feeds = settings.newsFeeds.lines()
             .map { it.trim() }
             .filter { it.startsWith("http") }
-        if (feeds.isEmpty()) throw IllegalStateException("没有配置新闻源")
 
-        val candidates = fetchFeeds(feeds, topics)
+        val candidates = coroutineScope {
+            val rss = async(Dispatchers.IO) {
+                runCatching { fetchFeeds(feeds, topics) }.getOrDefault(emptyList())
+            }
+            val hackerNews = async(Dispatchers.IO) {
+                runCatching { fetchHackerNews(topics) }.getOrDefault(emptyList())
+            }
+            val gdelt = async(Dispatchers.IO) {
+                runCatching { fetchGdelt(topics) }.getOrDefault(emptyList())
+            }
+            rss.await() + hackerNews.await() + gdelt.await()
+        }
         if (candidates.isEmpty()) throw IllegalStateException("新闻源暂时没有返回内容，稍后再试")
 
         val ranked = rank(candidates, topics)
@@ -91,7 +103,7 @@ class NewsRepository(
         var items: List<NewsItem> = emptyList()
 
         if (settings.llmEnabled && settings.llmApiKey.isNotBlank()) {
-            val shortlist = pool.take(24)
+            val shortlist = balancedShortlist(pool, 24)
             val picks = runCatching {
                 LlmClient(settings, http).pickNews(
                     topics.map { it.label },
@@ -130,15 +142,95 @@ class NewsRepository(
         feeds: List<String>,
         topics: List<Topic>
     ): List<NewsCandidate> = coroutineScope {
-        feeds.take(6).map { feed ->
+        feeds.take(16).map { feed ->
             async(Dispatchers.IO) {
                 runCatching {
-                    val response = http.get(feed, timeoutMs = 15_000)
+                    val response = http.get(feed, timeoutMs = 8_000)
                     if (response.code !in 200..299) emptyList()
-                    else parseFeed(response.body, feed, topics)
+                    else parseFeed(response.body, feed, topics).take(20)
                 }.getOrDefault(emptyList())
             }
         }.awaitAll().flatten()
+    }
+
+    /** Hacker News 首页：科技/创业社区，免 Key。 */
+    private fun fetchHackerNews(topics: List<Topic>): List<NewsCandidate> {
+        val response = runCatching {
+            http.get(
+                "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=20",
+                timeoutMs = 8_000
+            )
+        }.getOrNull() ?: return emptyList()
+        if (response.code !in 200..299) return emptyList()
+
+        val hits = runCatching { JSONObject(response.body).optJSONArray("hits") }
+            .getOrNull() ?: return emptyList()
+        val out = mutableListOf<NewsCandidate>()
+        for (i in 0 until hits.length()) {
+            val item = hits.optJSONObject(i) ?: continue
+            val title = clean(item.optString("title")).take(160)
+            if (title.isBlank()) continue
+            val link = item.optString("url").takeIf { it.isNotBlank() }
+                ?: "https://news.ycombinator.com/item?id=${item.optString("objectID")}"
+            val summary = clean(item.optString("story_text")).take(260).ifBlank {
+                "Hacker News · ${item.optInt("points")} points · " +
+                    "${item.optInt("num_comments")} comments"
+            }
+            out.add(
+                NewsCandidate(
+                    title = title,
+                    link = link,
+                    source = "Hacker News",
+                    summary = summary,
+                    publishedAt = item.optLong("created_at_i", 0L) * 1000L,
+                    topics = matchTopics("$title $summary", topics)
+                )
+            )
+        }
+        return out
+    }
+
+    /** GDELT 全球新闻索引，免 Key；有频率限制，失败时静默跳过。 */
+    private fun fetchGdelt(topics: List<Topic>): List<NewsCandidate> {
+        if (topics.isEmpty()) return emptyList()
+        val query = "(" + topics.take(3).joinToString(" OR ") { it.label } + ") sourcelang:chi"
+        val url = "https://api.gdeltproject.org/api/v2/doc/doc?query=" +
+            URLEncoder.encode(query, "UTF-8") +
+            "&mode=artlist&maxrecords=15&format=json&timespan=1d&sort=hybridrel"
+        val response = runCatching { http.get(url, timeoutMs = 4_000) }.getOrNull()
+            ?: return emptyList()
+        if (response.code == 429 || response.code !in 200..299) return emptyList()
+
+        val articles = runCatching { JSONObject(response.body).optJSONArray("articles") }
+            .getOrNull() ?: return emptyList()
+        val out = mutableListOf<NewsCandidate>()
+        for (i in 0 until articles.length()) {
+            val item = articles.optJSONObject(i) ?: continue
+            val title = clean(item.optString("title")).take(160)
+            val link = item.optString("url")
+            if (title.isBlank() || link.isBlank()) continue
+            val domain = item.optString("domain").ifBlank { hostOf(link) }
+            out.add(
+                NewsCandidate(
+                    title = title,
+                    link = link,
+                    source = domain,
+                    summary = "GDELT 全球新闻索引 · $domain",
+                    publishedAt = parseGdeltDate(item.optString("seendate")),
+                    topics = matchTopics("$title $domain", topics)
+                )
+            )
+        }
+        return out
+    }
+
+    private fun parseGdeltDate(raw: String): Long {
+        if (raw.isBlank()) return 0L
+        return runCatching {
+            SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse(raw)?.time
+        }.getOrNull() ?: 0L
     }
 
     private fun parseFeed(xml: String, feedUrl: String, topics: List<Topic>): List<NewsCandidate> {
@@ -245,7 +337,16 @@ class NewsRepository(
             )
     }
 
-    /** 同一来源最多 2 条，避免整屏都是同一家媒体。 */
+    /** 每个来源先取一条，保证 LLM 看到的是全网候选而不是被少数大源淹没。 */
+    private fun balancedShortlist(pool: List<NewsCandidate>, limit: Int): List<NewsCandidate> {
+        val bestPerSource = pool.groupBy { it.source }
+            .values
+            .mapNotNull { group -> group.maxByOrNull { it.score } }
+            .sortedByDescending { it.score }
+        return (bestPerSource + pool).distinctBy { it.link }.take(limit)
+    }
+
+    /** 同一来源最多 1 条，6 条尽量来自 6 个不同来源。 */
     private fun diversify(sorted: List<NewsCandidate>, limit: Int): List<NewsCandidate> {
         val result = mutableListOf<NewsCandidate>()
         val perSource = mutableMapOf<String, Int>()
@@ -323,7 +424,7 @@ class NewsRepository(
 
     private fun save(date: String, digest: NewsDigest) {
         runCatching {
-            File(cacheDir, "news-$date.json").writeText(toJson(digest).toString())
+            File(cacheDir, "news-v3-$date.json").writeText(toJson(digest).toString())
         }
     }
 
