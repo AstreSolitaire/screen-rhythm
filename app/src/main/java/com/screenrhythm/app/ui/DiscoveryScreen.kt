@@ -445,14 +445,24 @@ private fun MoodHeader(playlist: Playlist) {
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(4.dp))
+            val fullCount = playlist.tracks.count { it.isFull }
+            val sources = playlist.tracks.map { it.sourceLabel }
+                .distinct()
+                .joinToString(" / ")
             Text(
-                if (playlist.fullSongs) "完整歌曲 · Jamendo CC 授权" else "30 秒试听 · Apple iTunes",
+                when {
+                    fullCount == playlist.tracks.size && fullCount > 0 ->
+                        "完整歌曲 · 多源聚合（$sources）"
+
+                    fullCount > 0 -> "多源聚合 · $fullCount 首完整 + 试听"
+                    else -> "30 秒试听 · $sources"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "根据你常用的音乐类应用与自选口味组合。填入 Jamendo Client ID 后可优先播放完整歌曲。",
+                "聚合 Audius、Jamendo、iTunes 等公开音乐源；填写 Jamendo Client ID 可加入 CC 完整曲目。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -468,12 +478,25 @@ private fun TrackRow(track: Track, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().clickable { onClick() }
     ) {
         Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(
-                model = track.artworkUrl,
-                contentDescription = null,
-                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
+            Box(
+                Modifier.size(54.dp).clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "♪",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (track.artworkUrl != null) {
+                    AsyncImage(
+                        model = track.artworkUrl,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                }
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -496,9 +519,11 @@ private fun TrackRow(track: Track, onClick: () -> Unit) {
                         Fmt.clockDuration(track.durationSec * 1000)
                     } else {
                         "30 秒试听"
-                    },
+                    } + " · " + track.sourceLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Box(

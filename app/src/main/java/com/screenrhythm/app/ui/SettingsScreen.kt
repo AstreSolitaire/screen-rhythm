@@ -513,7 +513,7 @@ private fun MusicTasteCard(settings: AppSettings, onUpdate: (AppSettings) -> Uni
             }) { Text("申请 Client ID") }
         }
         Text(
-            "填入后优先播放 Jamendo 的完整歌曲（CC 授权，播放页保留艺术家署名）；留空则使用 iTunes 的 30 秒公开试听。",
+            "多源聚合：Audius（免 Key 完整曲库）+ Jamendo（填 Client ID 后加入）+ iTunes（试听兜底）。只聚合公开、可授权的音乐接口，不抓取未授权版权站点。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 15.sp

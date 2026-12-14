@@ -5,6 +5,9 @@ import com.screenrhythm.app.ai.LlmClient
 import com.screenrhythm.app.ai.TrackPrompt
 import com.screenrhythm.app.data.AppSettings
 import com.screenrhythm.app.net.HttpClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -48,7 +51,8 @@ data class Track(
     val isFull: Boolean = false,
     val durationSec: Int = 0,
     val sourceLabel: String = "iTunes 试听",
-    val licenseUrl: String? = null
+    val licenseUrl: String? = null,
+    val sourceUrl: String? = null
 ) {
     val sceneryUrl: String
         get() = "https://picsum.photos/seed/$mood/1080/1920"
@@ -76,7 +80,7 @@ class MusicRepository(
     private val cacheDir = File(context.filesDir, "cache").apply { mkdirs() }
 
     fun cached(date: String): Playlist? {
-        val file = File(cacheDir, "playlist-v2-$date.json")
+        val file = File(cacheDir, "playlist-v3-$date.json")
         if (!file.exists()) return null
         val playlist = runCatching { fromJson(JSONObject(file.readText())) }.getOrNull() ?: return null
         return playlist.takeIf { it.tracks.isNotEmpty() }
@@ -90,14 +94,30 @@ class MusicRepository(
             .take(3)
         val perGenre = if (genres.size == 1) 10 else 4
 
-        var tracks = if (settings.jamendoClientId.isNotBlank()) {
-            runCatching { fetchJamendo(settings.jamendoClientId, genres, perGenre) }
-                .getOrDefault(emptyList())
-        } else {
-            emptyList()
+        val fullTracks = coroutineScope {
+            val audius = async(Dispatchers.IO) {
+                runCatching { fetchAudius(genres, perGenre) }.getOrDefault(emptyList())
+            }
+            val jamendo = async(Dispatchers.IO) {
+                if (settings.jamendoClientId.isBlank()) {
+                    emptyList()
+                } else {
+                    runCatching {
+                        fetchJamendo(settings.jamendoClientId, genres, perGenre)
+                    }.getOrDefault(emptyList())
+                }
+            }
+            interleave(listOf(audius.await(), jamendo.await()), 10)
         }
-        if (tracks.size < 3) {
-            tracks = fetchItunes(genres, perGenre)
+
+        var tracks = fullTracks
+        if (tracks.size < 6) {
+            val previews = runCatching { fetchItunes(genres, perGenre) }.getOrDefault(emptyList())
+            val existing = tracks.map { it.title.lowercase() + "|" + it.artist.lowercase() }.toSet()
+            val extra = previews.filter {
+                (it.title.lowercase() + "|" + it.artist.lowercase()) !in existing
+            }
+            tracks = (tracks + extra).take(10)
         }
         if (tracks.isEmpty()) {
             throw IllegalStateException("暂时没有取到曲目，请检查网络或稍后重试")
@@ -125,6 +145,82 @@ class MusicRepository(
         )
         save(date, playlist)
         return playlist
+    }
+
+    /** 多源结果按来源轮流取，避免整屏都是同一家。 */
+    private fun interleave(groups: List<List<Track>>, limit: Int): List<Track> {
+        val out = mutableListOf<Track>()
+        val seen = mutableSetOf<String>()
+        var index = 0
+        while (out.size < limit && groups.any { index < it.size }) {
+            for (group in groups) {
+                if (out.size >= limit) break
+                val track = group.getOrNull(index) ?: continue
+                val key = track.title.lowercase() + "|" + track.artist.lowercase()
+                if (!seen.add(key)) continue
+                out.add(track)
+            }
+            index++
+        }
+        return out
+    }
+
+    /** Audius 公开 API：免 Key、完整曲目，覆盖大量独立音乐人。 */
+    private fun fetchAudius(genres: List<MusicGenre>, perGenre: Int): List<Track> {
+        val out = mutableListOf<Track>()
+        val seen = mutableSetOf<String>()
+        for (genre in genres) {
+            val query = URLEncoder.encode(genre.id, "UTF-8")
+            val url = "https://api.audius.co/v1/tracks/search?query=$query" +
+                "&limit=${perGenre + 6}&app_name=ScreenRhythm"
+            val response = runCatching { http.get(url, timeoutMs = 18_000) }.getOrNull() ?: continue
+            if (response.code !in 200..299) continue
+            val data = runCatching {
+                JSONObject(response.body).optJSONArray("data") ?: JSONArray()
+            }.getOrNull() ?: continue
+
+            var added = 0
+            for (i in 0 until data.length()) {
+                if (added >= perGenre) break
+                val item = data.optJSONObject(i) ?: continue
+                if (!item.optBoolean("is_streamable")) continue
+                if (item.optBoolean("is_stream_gated")) continue
+                if (!item.optBoolean("is_available", true)) continue
+                val duration = item.optInt("duration", 0)
+                if (duration < 60 || duration > 1200) continue
+                val id = item.optString("id")
+                if (id.isBlank() || !seen.add("aud-$id")) continue
+
+                val artworkObject = item.optJSONObject("artwork")
+                val artwork = artworkObject?.optString("1000x1000")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: artworkObject?.optString("480x480")?.takeIf { it.isNotBlank() }
+                val artist = item.optJSONObject("user")?.optString("name")
+                    ?.takeIf { it.isNotBlank() } ?: "Audius 艺术家"
+                val permalink = item.optString("permalink").takeIf { it.isNotBlank() }
+
+                out.add(
+                    Track(
+                        id = "aud-$id",
+                        title = item.optString("title", "未知曲目"),
+                        artist = artist,
+                        audioUrl = "https://api.audius.co/v1/tracks/" +
+                            URLEncoder.encode(id, "UTF-8") +
+                            "/stream?app_name=ScreenRhythm",
+                        artworkUrl = artwork,
+                        genreId = genre.id,
+                        genreLabel = genre.label,
+                        mood = genre.mood,
+                        isFull = true,
+                        durationSec = duration,
+                        sourceLabel = "Audius",
+                        sourceUrl = permalink?.let { "https://audius.co$it" }
+                    )
+                )
+                added++
+            }
+        }
+        return out
     }
 
     private fun fetchJamendo(
@@ -168,7 +264,8 @@ class MusicRepository(
                         isFull = true,
                         durationSec = duration,
                         sourceLabel = "Jamendo · CC",
-                        licenseUrl = item.optString("license_ccurl").takeIf { it.isNotBlank() }
+                        licenseUrl = item.optString("license_ccurl").takeIf { it.isNotBlank() },
+                        sourceUrl = item.optString("shareurl").takeIf { it.isNotBlank() }
                     )
                 )
             }
@@ -212,7 +309,8 @@ class MusicRepository(
                         mood = genre.mood,
                         isFull = false,
                         durationSec = 30,
-                        sourceLabel = "iTunes 试听"
+                        sourceLabel = "iTunes 试听",
+                        sourceUrl = item.optString("trackViewUrl").takeIf { it.isNotBlank() }
                     )
                 )
             }
@@ -279,7 +377,7 @@ class MusicRepository(
 
     private fun save(date: String, playlist: Playlist) {
         runCatching {
-            File(cacheDir, "playlist-v2-$date.json").writeText(toJson(playlist).toString())
+            File(cacheDir, "playlist-v3-$date.json").writeText(toJson(playlist).toString())
         }
     }
 
@@ -306,6 +404,7 @@ class MusicRepository(
                             put("durationSec", track.durationSec)
                             put("sourceLabel", track.sourceLabel)
                             put("licenseUrl", track.licenseUrl ?: "")
+                            put("sourceUrl", track.sourceUrl ?: "")
                         }
                     )
                 }
@@ -338,7 +437,8 @@ class MusicRepository(
                         isFull = o.optBoolean("isFull"),
                         durationSec = o.optInt("durationSec"),
                         sourceLabel = o.optString("sourceLabel").ifBlank { "iTunes 试听" },
-                        licenseUrl = o.optString("licenseUrl").takeIf { it.isNotBlank() }
+                        licenseUrl = o.optString("licenseUrl").takeIf { it.isNotBlank() },
+                        sourceUrl = o.optString("sourceUrl").takeIf { it.isNotBlank() }
                     )
                 )
             }
