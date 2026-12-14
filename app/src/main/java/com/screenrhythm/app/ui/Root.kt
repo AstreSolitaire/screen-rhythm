@@ -2,6 +2,7 @@ package com.screenrhythm.app.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -197,7 +198,15 @@ fun Root(vm: AppViewModel) {
                                 onOpenReport = { detailDate = it },
                                 onOpenApps = { tab = 1 },
                                 onGrantAccess = { openUsageAccess(context) },
-                                onRefresh = vm::refresh
+                                onRefresh = vm::refresh,
+                                onOpenFocus = {
+                                    context.startActivity(
+                                        Intent(
+                                            context,
+                                            com.focuslock.app.ui.MainActivity::class.java
+                                        )
+                                    )
+                                }
                             )
                         }
 

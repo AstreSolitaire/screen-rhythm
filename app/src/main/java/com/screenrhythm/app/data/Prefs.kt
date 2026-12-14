@@ -36,6 +36,11 @@ class SettingsStore(context: Context) {
             llmModel = prefs.getString("llmModel", "deepseek-chat") ?: "deepseek-chat",
             llmApiKey = prefs.getString("llmApiKey", "") ?: "",
             llmEnabled = prefs.getBoolean("llmEnabled", false),
+            aiInputPricePerMillion = prefs.getString("aiInputPrice", "2.0")
+                ?.toDoubleOrNull() ?: 2.0,
+            aiOutputPricePerMillion = prefs.getString("aiOutputPrice", "8.0")
+                ?.toDoubleOrNull() ?: 8.0,
+            aiCurrency = prefs.getString("aiCurrency", "CNY") ?: "CNY",
             newsFeeds = prefs.getString("newsFeeds", AppSettings.DEFAULT_NEWS_FEEDS)
                 ?: AppSettings.DEFAULT_NEWS_FEEDS,
             interests = prefs.getStringSet("interests", emptySet())?.toSet() ?: emptySet(),
@@ -56,6 +61,9 @@ class SettingsStore(context: Context) {
             .putString("llmModel", settings.llmModel)
             .putString("llmApiKey", settings.llmApiKey)
             .putBoolean("llmEnabled", settings.llmEnabled)
+            .putString("aiInputPrice", settings.aiInputPricePerMillion.toString())
+            .putString("aiOutputPrice", settings.aiOutputPricePerMillion.toString())
+            .putString("aiCurrency", settings.aiCurrency)
             .putString("newsFeeds", settings.newsFeeds)
             .putStringSet("interests", settings.interests)
             .putStringSet("musicGenres", settings.musicGenres)

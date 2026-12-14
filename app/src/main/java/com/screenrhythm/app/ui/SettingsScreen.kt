@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,12 +51,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.screenrhythm.app.ai.Topics
+import com.screenrhythm.app.data.AiUsageStore
 import com.screenrhythm.app.data.AppSettings
 import com.screenrhythm.app.data.MobilePolicy
 import com.screenrhythm.app.data.Reference
 import com.screenrhythm.app.data.References
 import com.screenrhythm.app.data.Tone
 import com.screenrhythm.app.music.MusicGenres
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -107,6 +110,7 @@ fun SettingsScreen(
             item { AccessCard(state.hasAccess, onGrantAccess) }
             item { NetworkCard(state, onUpdateQuiet, onResetConsent) }
             item { AiCard(state, onUpdateQuiet, onTestLlm) }
+            item { AiUsageCard(state, onUpdateQuiet) }
             item { InterestsCard(state.settings, onUpdateQuiet) }
             item { NewsSourceCard(state.settings, onUpdateQuiet, onRefreshNews) }
             item { MusicTasteCard(state.settings, onUpdateQuiet) }
@@ -119,7 +123,7 @@ fun SettingsScreen(
             item { ReferencesCard(expanded = showRefs, onToggle = { showRefs = !showRefs }) }
             item {
                 Text(
-                    "屏幕节律 v1.1 · 数据默认留在本机\n联网是可选项，关闭后不会发起任何网络请求",
+                    "屏幕节律 v1.3 · 数据默认留在本机\n联网是可选项，关闭后不会发起任何网络请求",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp,
@@ -372,6 +376,235 @@ private fun AiCard(
             lineHeight = 15.sp
         )
     }
+}
+
+@Composable
+private fun AiUsageCard(state: UiState, onUpdate: (AppSettings) -> Unit) {
+    val settings = state.settings
+    var usageTick by remember { mutableIntStateOf(0) }
+    var inputPrice by remember(settings.aiInputPricePerMillion) {
+        mutableStateOf(settings.aiInputPricePerMillion.toString())
+    }
+    var outputPrice by remember(settings.aiOutputPricePerMillion) {
+        mutableStateOf(settings.aiOutputPricePerMillion.toString())
+    }
+    var currency by remember(settings.aiCurrency) { mutableStateOf(settings.aiCurrency) }
+
+    val snapshot = remember(
+        usageTick,
+        settings.aiInputPricePerMillion,
+        settings.aiOutputPricePerMillion,
+        settings.aiCurrency,
+        state.llmTest
+    ) {
+        AiUsageStore.snapshot(settings)
+    }
+
+    SoftCard {
+        SectionHeader("AI 用量与费用", "按 token 与当前单价估算")
+        Spacer(Modifier.height(10.dp))
+        UsageSummaryRow(
+            "今日", snapshot.todayRequests, snapshot.todayTokens,
+            snapshot.todayCost, snapshot.currency
+        )
+        UsageSummaryRow(
+            "近 7 天", snapshot.weekRequests, snapshot.weekTokens,
+            snapshot.weekCost, snapshot.currency
+        )
+        UsageSummaryRow(
+            "累计", snapshot.totalRequests, snapshot.totalTokens,
+            snapshot.totalCost, snapshot.currency
+        )
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "单价（每百万 tokens）",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = inputPrice,
+                onValueChange = { inputPrice = it },
+                label = { Text("输入") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            OutlinedTextField(
+                value = outputPrice,
+                onValueChange = { outputPrice = it },
+                label = { Text("输出") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+                selected = currency == "CNY",
+                onClick = { currency = "CNY" },
+                label = { Text("人民币 ¥") }
+            )
+            Spacer(Modifier.width(6.dp))
+            FilterChip(
+                selected = currency == "USD",
+                onClick = { currency = "USD" },
+                label = { Text("美元 $") }
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            TextButton(onClick = {
+                inputPrice = "2"
+                outputPrice = "8"
+                currency = "CNY"
+                onUpdate(
+                    settings.copy(
+                        aiInputPricePerMillion = 2.0,
+                        aiOutputPricePerMillion = 8.0,
+                        aiCurrency = "CNY"
+                    )
+                )
+            }) { Text("DeepSeek 参考价") }
+            TextButton(onClick = {
+                inputPrice = "0.15"
+                outputPrice = "0.60"
+                currency = "USD"
+                onUpdate(
+                    settings.copy(
+                        aiInputPricePerMillion = 0.15,
+                        aiOutputPricePerMillion = 0.60,
+                        aiCurrency = "USD"
+                    )
+                )
+            }) { Text("OpenAI mini") }
+            TextButton(onClick = {
+                inputPrice = "0"
+                outputPrice = "0"
+                currency = "CNY"
+                onUpdate(
+                    settings.copy(
+                        aiInputPricePerMillion = 0.0,
+                        aiOutputPricePerMillion = 0.0,
+                        aiCurrency = "CNY"
+                    )
+                )
+            }) { Text("本地免费") }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                onUpdate(
+                    settings.copy(
+                        aiInputPricePerMillion = inputPrice.toDoubleOrNull() ?: 0.0,
+                        aiOutputPricePerMillion = outputPrice.toDoubleOrNull() ?: 0.0,
+                        aiCurrency = currency
+                    )
+                )
+            }) { Text("保存单价") }
+            TextButton(onClick = {
+                AiUsageStore.clear()
+                usageTick++
+            }) { Text("清空统计") }
+        }
+        Text(
+            "参考：DeepSeek 输入 ¥2 / 输出 ¥8；OpenAI gpt-4o-mini 约 $0.15 / $0.60；本地 Ollama 为 0。实际以服务商账单为准。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 15.sp
+        )
+        Text(
+            "只统计大模型调用；新闻 RSS 与音乐接口本身不产生费用。记录只含 token 数与模型名，不保存对话内容。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 15.sp
+        )
+
+        if (snapshot.recent.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "最近调用",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            snapshot.recent.forEach { line ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        AiUsageStore.formatTime(line.at),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        line.model,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1
+                    )
+                    Text(
+                        "${formatTokens(line.promptTokens + line.completionTokens)} tokens",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        formatMoney(line.cost, snapshot.currency),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageSummaryRow(
+    label: String,
+    requests: Int,
+    tokens: Int,
+    cost: Double,
+    currency: String
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.width(58.dp)
+        )
+        Text(
+            "$requests 次 · ${formatTokens(tokens)} tokens",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            formatMoney(cost, currency),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+private fun formatTokens(tokens: Int): String = when {
+    tokens >= 1_000_000 -> String.format(Locale.US, "%.2fM", tokens / 1_000_000.0)
+    tokens >= 1_000 -> String.format(Locale.US, "%.1fk", tokens / 1_000.0)
+    else -> tokens.toString()
+}
+
+private fun formatMoney(amount: Double, currency: String): String {
+    val symbol = if (currency == "USD") "$" else "¥"
+    return symbol + String.format(Locale.US, "%.4f", amount)
 }
 
 @Composable

@@ -12,8 +12,8 @@ android {
         applicationId = "com.screenrhythm.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         resourceConfigurations += listOf("zh", "en")
     }
 
@@ -44,6 +44,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":focuslock"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.5")

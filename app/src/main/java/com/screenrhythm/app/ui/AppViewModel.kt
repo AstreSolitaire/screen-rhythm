@@ -11,6 +11,7 @@ import com.screenrhythm.app.ai.LlmClient
 import com.screenrhythm.app.ai.Topic
 import com.screenrhythm.app.analysis.DailyAnalyzer
 import com.screenrhythm.app.analysis.WeeklyAnalyzer
+import com.screenrhythm.app.data.AiUsageStore
 import com.screenrhythm.app.data.AppCategory
 import com.screenrhythm.app.data.AppSettings
 import com.screenrhythm.app.data.DailyReport
@@ -114,7 +115,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearData() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { repo.clearAll() }
+            withContext(Dispatchers.IO) {
+                repo.clearAll()
+                AiUsageStore.clear()
+            }
             refresh()
         }
     }

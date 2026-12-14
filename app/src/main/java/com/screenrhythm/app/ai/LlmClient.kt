@@ -1,11 +1,18 @@
 package com.screenrhythm.app.ai
 
+import com.screenrhythm.app.data.AiUsageStore
 import com.screenrhythm.app.data.AppSettings
 import com.screenrhythm.app.net.HttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 
 data class LlmPick(val id: Int, val reason: String)
+
+data class LlmReply(
+    val content: String,
+    val promptTokens: Int,
+    val completionTokens: Int
+)
 
 data class TrackPrompt(
     val id: String,
@@ -27,7 +34,7 @@ class LlmClient(
         return if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
     }
 
-    suspend fun chat(system: String, user: String, maxTokens: Int = 700): String {
+    suspend fun chat(system: String, user: String, maxTokens: Int = 700): LlmReply {
         val body = JSONObject().apply {
             put("model", settings.llmModel.ifBlank { "gpt-4o-mini" })
             put("temperature", 0.4)
@@ -63,25 +70,31 @@ class LlmClient(
             )
         }
 
-        val content = runCatching {
-            JSONObject(response.body)
-                .optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content")
-        }.getOrNull()
+        val json = runCatching { JSONObject(response.body) }.getOrNull()
+            ?: throw IllegalStateException("AI 返回格式不正确，请确认接口兼容 OpenAI Chat Completions")
+        val content = json
+            .optJSONArray("choices")
+            ?.optJSONObject(0)
+            ?.optJSONObject("message")
+            ?.optString("content")
 
         if (content.isNullOrBlank()) {
             throw IllegalStateException("AI 返回格式不正确，请确认接口兼容 OpenAI Chat Completions")
         }
-        return content.trim()
+
+        val usage = json.optJSONObject("usage")
+        val promptTokens = usage?.optInt("prompt_tokens", 0) ?: 0
+        val completionTokens = usage?.optInt("completion_tokens", 0) ?: 0
+        AiUsageStore.record(settings.llmModel, promptTokens, completionTokens)
+
+        return LlmReply(content.trim(), promptTokens, completionTokens)
     }
 
     suspend fun test(): String = chat(
         system = "你是一个连通性测试助手。",
         user = "只回复两个字：正常",
         maxTokens = 20
-    )
+    ).content
 
     suspend fun describeTracks(prompts: List<TrackPrompt>): Map<String, String> {
         if (prompts.isEmpty()) return emptyMap()
@@ -96,7 +109,7 @@ class LlmClient(
             }
         }
 
-        val raw = chat(system, user, maxTokens = 900)
+        val raw = chat(system, user, maxTokens = 900).content
         val jsonText = extractJsonArray(raw) ?: return emptyMap()
         val array = runCatching { JSONArray(jsonText) }.getOrNull() ?: return emptyMap()
 
@@ -130,7 +143,7 @@ class LlmClient(
             }
         }
 
-        val raw = chat(system, user, maxTokens = 900)
+        val raw = chat(system, user, maxTokens = 900).content
         val jsonText = extractJsonArray(raw) ?: return emptyList()
         val array = runCatching { JSONArray(jsonText) }.getOrNull() ?: return emptyList()
 

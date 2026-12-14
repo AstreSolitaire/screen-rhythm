@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +29,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.focuslock.app.data.Prefs as FocusPrefs
+import com.focuslock.app.logic.LockRuntime
 import com.screenrhythm.app.data.AppSettings
 import com.screenrhythm.app.data.DailyReport
 import com.screenrhythm.app.util.Fmt
@@ -48,7 +53,8 @@ fun TodayScreen(
     onOpenReport: (String) -> Unit,
     onOpenApps: () -> Unit,
     onGrantAccess: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenFocus: () -> Unit
 ) {
     Column(
         Modifier
@@ -89,6 +95,9 @@ fun TodayScreen(
                 RhythmCard(report)
             }
         }
+
+        Spacer(Modifier.height(14.dp))
+        FocusModuleCard(onOpenFocus)
     }
 }
 
@@ -326,6 +335,53 @@ private fun LoadingCard() {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun FocusModuleCard(onOpenFocus: () -> Unit) {
+    val lockState by LockRuntime.state.collectAsState()
+    val enabled = FocusPrefs.masterEnabled
+    val scheduleCount = FocusPrefs.schedules.size
+
+    val status = when {
+        lockState.locked -> {
+            val minutes = (lockState.remainingMs / 60_000L).toInt().coerceAtLeast(0)
+            "锁机中 · 剩余 ${Fmt.hm(minutes)}"
+        }
+
+        !enabled -> "总开关已关闭"
+        scheduleCount > 0 -> "已启用 · $scheduleCount 条计划"
+        else -> "总开关已开 · 暂无计划"
+    }
+
+    SoftCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "专注锁机",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (lockState.locked && lockState.scheduleName.isNotBlank()) {
+                    Text(
+                        lockState.scheduleName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Button(onClick = onOpenFocus) {
+                Text(if (lockState.locked) "查看" else "进入")
+            }
         }
     }
 }

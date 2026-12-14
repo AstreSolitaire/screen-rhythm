@@ -103,6 +103,9 @@ data class AppSettings(
     val llmModel: String = "deepseek-chat",
     val llmApiKey: String = "",
     val llmEnabled: Boolean = false,
+    val aiInputPricePerMillion: Double = 2.0,
+    val aiOutputPricePerMillion: Double = 8.0,
+    val aiCurrency: String = "CNY",
     // 新闻与兴趣
     val newsFeeds: String = DEFAULT_NEWS_FEEDS,
     val interests: Set<String> = emptySet(),
